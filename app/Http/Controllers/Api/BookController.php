@@ -71,12 +71,19 @@ class BookController extends Controller
 
     // Menghapus buku
     public function destroy(string $id)
-    {
-        $book = Book::findOrFail($id);
-        $book->delete();
+{
+    $book = Book::findOrFail($id);
 
+    if ($book->loanItems()->exists()) {
         return response()->json([
-            'message' => 'Buku berhasil dihapus.'
-        ]);
+            'message' => 'Buku tidak dapat dihapus karena sudah memiliki riwayat peminjaman.'
+        ], 409);
     }
+
+    $book->delete();
+
+    return response()->json([
+        'message' => 'Buku berhasil dihapus.'
+    ], 200);
+}
 }

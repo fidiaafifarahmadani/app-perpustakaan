@@ -56,25 +56,41 @@ class LoanController extends Controller
 public function riwayat(Request $request)
 {
     try {
-        $response = Http::get(
-            config('services.internal_api.base_url') . '/api/loans',
-            [
-                'page' => $request->query('page', 1),
-            ]
-        );
+        $baseUrl = config('services.internal_api.base_url');
 
-        if ($response->successful()) {
-            $data = $response->json();
+        $response = Http::get($baseUrl . '/api/loans', [
+            'page' => 1,
+        ]);
 
-            $loans = collect($data['data'] ?? [])
-                ->where('status', 'dikembalikan')
-                ->values()
-                ->all();
-
-            return view('loans.riwayat', compact('loans'));
+        if (!$response->successful()) {
+            return back()->with('error', 'Gagal mengambil riwayat peminjaman.');
         }
 
-        return back()->with('error', 'Gagal mengambil riwayat peminjaman.');
+        $data = $response->json();
+
+        $allLoans = collect($data['data'] ?? []);
+        $lastPage = $data['meta']['last_page'] ?? 1;
+
+        for ($page = 2; $page <= $lastPage; $page++) {
+            $nextResponse = Http::get($baseUrl . '/api/loans', [
+                'page' => $page,
+            ]);
+
+            if (!$nextResponse->successful()) {
+                return back()->with('error', 'Gagal mengambil halaman riwayat.');
+            }
+
+            $allLoans = $allLoans->merge(
+                $nextResponse->json('data', [])
+            );
+        }
+
+        $loans = $allLoans
+            ->where('status', 'dikembalikan')
+            ->values()
+            ->all();
+
+        return view('loans.riwayat', compact('loans'));
 
     } catch (ConnectionException $e) {
         return back()->with('error', 'Server API tidak dapat dihubungi.');

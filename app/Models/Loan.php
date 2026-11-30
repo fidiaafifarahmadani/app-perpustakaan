@@ -16,6 +16,7 @@ class Loan extends Model
         'tanggal_kembali',
         'tanggal_dikembalikan',
         'status',
+        'denda',
     ];
 
     public function member()

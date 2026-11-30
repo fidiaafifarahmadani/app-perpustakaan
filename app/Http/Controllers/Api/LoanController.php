@@ -60,15 +60,17 @@ public function show(string $id)
 
     // Menambahkan peminjaman
     public function store(Request $request)
-    {
-        $validated = $request->validate([
-            'member_id' => 'required|integer|exists:members,id',
-            'user_id' => 'required|integer|exists:users,id',
-            'tanggal_pinjam' => 'required|date',
-            'tanggal_kembali' => 'required|date|after_or_equal:tanggal_pinjam',
-            'book_ids' => 'required|array|min:1',
-            'book_ids.*' => 'required|integer|exists:books,id',
-        ]);
+{
+    $validated = $request->validate([
+        'member_id' => 'required|integer|exists:members,id',
+        'user_id' => 'required|integer|exists:users,id',
+        'tanggal_pinjam' => 'required|date',
+        'tanggal_kembali' => 'required|date|after_or_equal:tanggal_pinjam',
+        'book_ids' => 'required|array|min:1',
+        'book_ids.*' => 'required|integer|exists:books,id',
+    ]);
+
+    $loan = \DB::transaction(function () use ($validated) {
 
         $loan = Loan::create([
             'member_id' => $validated['member_id'],
@@ -79,21 +81,36 @@ public function show(string $id)
         ]);
 
         foreach ($validated['book_ids'] as $bookId) {
+            $book = \App\Models\Book::where('id', $bookId)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($book->stok < 1) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'book_ids' => "Stok buku {$book->judul} habis."
+                ]);
+            }
+
+            $book->decrement('stok');
+
             $loan->loanItems()->create([
                 'book_id' => $bookId,
             ]);
         }
 
-        $loan->refresh()->load([
-            'member',
-            'user',
-            'loanItems.book'
-        ]);
+        return $loan;
+    });
 
-        return (new LoanResource($loan))
-            ->response()
-            ->setStatusCode(201);
-    }
+    $loan->load([
+        'member',
+        'user',
+        'loanItems.book'
+    ]);
+
+    return (new LoanResource($loan))
+        ->response()
+        ->setStatusCode(201);
+}
 // Memperbarui data peminjaman
 public function update(Request $request, string $id)
 {
@@ -106,25 +123,49 @@ public function update(Request $request, string $id)
         'book_ids.*' => 'required|integer|exists:books,id',
     ]);
 
-    $loan = Loan::findOrFail($id);
+    $loan = Loan::with('loanItems')->findOrFail($id);
+
+    if ($loan->status === 'dikembalikan') {
+        return response()->json([
+            'message' => 'Peminjaman yang sudah dikembalikan tidak dapat diubah.'
+        ], 422);
+    }
 
     DB::transaction(function () use ($loan, $validated) {
+
+        // Kembalikan stok buku lama
+        foreach ($loan->loanItems as $item) {
+            $item->book()->increment('stok');
+        }
+
+        // Hapus daftar buku lama
+        $loan->loanItems()->delete();
+
+        // Periksa dan kurangi stok buku baru
+        foreach ($validated['book_ids'] as $bookId) {
+            $book = \App\Models\Book::where('id', $bookId)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($book->stok < 1) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'book_ids' => "Stok buku {$book->judul} habis."
+                ]);
+            }
+
+            $book->decrement('stok');
+
+            $loan->loanItems()->create([
+                'book_id' => $bookId,
+            ]);
+        }
+
         $loan->update([
             'member_id' => $validated['member_id'],
             'user_id' => $validated['user_id'],
             'tanggal_pinjam' => $validated['tanggal_pinjam'],
             'tanggal_kembali' => $validated['tanggal_kembali'],
         ]);
-
-        // Menghapus daftar buku lama
-        $loan->loanItems()->delete();
-
-        // Menambahkan daftar buku yang baru
-        foreach ($validated['book_ids'] as $bookId) {
-            $loan->loanItems()->create([
-                'book_id' => $bookId,
-            ]);
-        }
     });
 
     return new LoanResource(
@@ -146,7 +187,7 @@ public function totalDenda()
     ]);
 }
 
-    public function kembalikan(string $id)
+   public function kembalikan(string $id)
 {
     $loan = Loan::with([
         'member',
@@ -171,11 +212,17 @@ public function totalDenda()
 
     $denda = $hariTerlambat * 1000;
 
-    $loan->update([
-        'status' => 'dikembalikan',
-        'tanggal_dikembalikan' => $tanggalDikembalikan->toDateString(),
-        'denda' => $denda,
-    ]);
+    \DB::transaction(function () use ($loan, $tanggalDikembalikan, $denda) {
+        foreach ($loan->loanItems as $item) {
+            $item->book()->increment('stok');
+        }
+
+        $loan->update([
+            'status' => 'dikembalikan',
+            'tanggal_dikembalikan' => $tanggalDikembalikan->toDateString(),
+            'denda' => $denda,
+        ]);
+    });
 
     return new LoanResource($loan->fresh()->load([
         'member',
@@ -183,4 +230,4 @@ public function totalDenda()
         'loanItems.book'
     ]));
 }
-    }
+}

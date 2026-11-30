@@ -78,3 +78,4 @@
             @endforelse
         </tbody>
     </table>
+    @endsection

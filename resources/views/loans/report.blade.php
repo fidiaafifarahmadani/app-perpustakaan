@@ -48,10 +48,10 @@
         </tbody>
     </table>
 
-    @if ($meta && $meta['last_page'] > 1)
-        <p>
+   @if ($meta && $meta['last_page'] > 1)
+        <p class="pagination">
             @if ($meta['current_page'] > 1)
-                <a href="{{ route('loans.report', ['page' => $meta['current_page'] - 1]) }}">
+                <a href="{{ route('loans.index', ['page' => $meta['current_page'] - 1]) }}">
                     &laquo; Sebelumnya
                 </a>
             @endif
@@ -59,10 +59,11 @@
             Halaman {{ $meta['current_page'] }} dari {{ $meta['last_page'] }}
 
             @if ($meta['current_page'] < $meta['last_page'])
-                <a href="{{ route('loans.report', ['page' => $meta['current_page'] + 1]) }}">
+                <a href="{{ route('loans.index', ['page' => $meta['current_page'] + 1]) }}">
                     Selanjutnya &raquo;
                 </a>
             @endif
         </p>
     @endif
+
 @endsection

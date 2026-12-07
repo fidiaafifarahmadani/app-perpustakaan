@@ -70,5 +70,23 @@
             @endforelse
         </tbody>
     </table>
+    @if ($meta && $meta['last_page'] > 1)
+    <div class="pagination">
+        @if ($meta['current_page'] > 1)
+            <a href="{{ route('loans.index', ['page' => $meta['current_page'] - 1]) }}">
+                &laquo; Sebelumnya
+            </a>
+        @endif
 
+        <span>
+            Halaman {{ $meta['current_page'] }} dari {{ $meta['last_page'] }}
+        </span>
+
+        @if ($meta['current_page'] < $meta['last_page'])
+            <a href="{{ route('loans.index', ['page' => $meta['current_page'] + 1]) }}">
+                Selanjutnya &raquo;
+            </a>
+        @endif
+    </div>
+@endif
     @endsection
